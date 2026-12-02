@@ -40,11 +40,15 @@ def chamar_modelo(mensagens, tools=None):
     if tools:
         corpo["tools"] = tools
 
-    pedido = urllib.request.Request(
-        f"{OLLAMA_URL}/api/chat",
-        data=json.dumps(corpo).encode(),
-        headers={"Content-Type": "application/json"},
-    )
+    try:
+        pedido = urllib.request.Request(
+            f"{OLLAMA_URL}/api/chat",
+            data=json.dumps(corpo).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+    except ValueError as erro:
+        # OLLAMA_URL mal escrita (ex.: sem http://)
+        raise ErroLLM(f"OLLAMA_URL invalida: {OLLAMA_URL!r}") from erro
     try:
         with urllib.request.urlopen(pedido, timeout=TIMEOUT_SEGUNDOS) as resposta:
             dados = json.load(resposta)
