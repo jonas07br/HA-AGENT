@@ -1,8 +1,8 @@
 """Registro das ferramentas do agente.
 
 Cada tool fica num lugar so: a descricao que o modelo ve (JSON Schema), a funcao
-Python que executa e se a acao e sensivel. Todas as funcoes validam os argumentos
-de novo, porque o schema so orienta o modelo, nao garante nada.
+Python que executa e quando a acao exige confirmacao do usuario. Todas as funcoes
+validam os argumentos de novo, porque o schema so orienta o modelo, nao garante nada.
 
 As funcoes devolvem dicts curtos, com unidade, para o modelo nao se perder.
 """
@@ -188,12 +188,42 @@ def acao_condicional(sensor, operador, limite, dispositivo, acao):
     return resultado
 
 
-# registro unico: nome -> descricao para o modelo, funcao e sensibilidade.
-# "sensivel" ainda nao e usado; a confirmacao entra na parte de seguranca.
+# regras de confirmacao: recebem os argumentos e dizem se a acao precisa de "SIM".
+# Quem aplica a regra e o portao (portao.py), antes de executar.
+# dispositivos cujo acionamento exige confirmacao (ex.: a bomba gasta agua)
+DISPOSITIVOS_SENSIVEIS = ("bomba",)
+# modos que mudam muito as regras da casa
+MODOS_SENSIVEIS = ("ausente",)
+
+
+def _nunca(argumentos):
+    return False
+
+
+def _confirmar_dispositivo(argumentos):
+    return argumentos.get("nome") in DISPOSITIVOS_SENSIVEIS and argumentos.get("acao") == "ligar"
+
+
+def _confirmar_condicional(argumentos):
+    return argumentos.get("dispositivo") in DISPOSITIVOS_SENSIVEIS and argumentos.get("acao") == "ligar"
+
+
+def _confirmar_modo(argumentos):
+    return argumentos.get("modo") in MODOS_SENSIVEIS
+
+
+def precisa_confirmacao(nome, argumentos):
+    """True se a tool, com esses argumentos, so pode rodar depois de um SIM."""
+    if nome not in REGISTRO:
+        return False
+    return REGISTRO[nome]["confirmacao"](argumentos)
+
+
+# registro unico: nome -> descricao para o modelo, funcao e regra de confirmacao.
 REGISTRO = {
     "ler_sensor": {
         "funcao": ler_sensor,
-        "sensivel": False,
+        "confirmacao": _nunca,
         "descricao": "Le o valor ATUAL de temperatura ou umidade da casa.",
         "parametros": {
             "nome": {"type": "string", "enum": list(SENSORES), "description": "Qual sensor ler."},
@@ -201,7 +231,7 @@ REGISTRO = {
     },
     "consultar_historico": {
         "funcao": consultar_historico,
-        "sensivel": False,
+        "confirmacao": _nunca,
         "descricao": (
             "Resume as ultimas horas de um sensor: media, minimo, maximo e tendencia. "
             "Use para perguntas sobre o passado, como 'como foi a temperatura nas ultimas 3 horas'."
@@ -213,13 +243,13 @@ REGISTRO = {
     },
     "listar_dispositivos": {
         "funcao": listar_dispositivos,
-        "sensivel": False,
+        "confirmacao": _nunca,
         "descricao": "Mostra os dispositivos da casa, se estao ligados ou desligados, e o modo atual da casa.",
         "parametros": {},
     },
     "controlar_dispositivo": {
         "funcao": controlar_dispositivo,
-        "sensivel": True,
+        "confirmacao": _confirmar_dispositivo,
         "descricao": "Liga ou desliga um dispositivo da casa.",
         "parametros": {
             "nome": {"type": "string", "enum": list(DISPOSITIVOS), "description": "Qual dispositivo."},
@@ -228,7 +258,7 @@ REGISTRO = {
     },
     "definir_modo": {
         "funcao": definir_modo,
-        "sensivel": True,
+        "confirmacao": _confirmar_modo,
         "descricao": (
             "Muda o modo da casa. normal: rotina comum; dormir: noite; "
             "ausente: ninguem em casa; estufa: cuidado com plantas."
@@ -239,7 +269,7 @@ REGISTRO = {
     },
     "acao_condicional": {
         "funcao": acao_condicional,
-        "sensivel": True,
+        "confirmacao": _confirmar_condicional,
         "descricao": (
             "Liga ou desliga um dispositivo SOMENTE SE um sensor estiver acima ou abaixo de "
             "um limite. Use para pedidos com 'se', como 'liga o ventilador se passar de 28'. "
