@@ -114,11 +114,12 @@ def resposta_segura(execucoes):
     return "Nao consegui executar o pedido. Nenhuma acao foi feita; tente de novo."
 
 
-def responder(texto, log=print):
+def responder(texto, log=print, executar=tools.executar):
     """Processa uma mensagem do usuario e devolve a resposta em texto.
 
-    log: funcao chamada a cada passo (pedido de tool, resultado, alertas). Hoje
-    imprime; na parte de seguranca vira o log de auditoria.
+    log: funcao chamada a cada passo (pedido de tool, resultado, alertas).
+    executar: funcao que roda as tools. O portao passa uma versao que segura as
+    acoes que precisam de confirmacao; o padrao executa direto.
     Levanta llm.ErroLLM se o modelo nao responder.
     """
     mensagens = [
@@ -164,9 +165,14 @@ def responder(texto, log=print):
             argumentos = chamada["function"].get("arguments") or {}
             log(f"[rodada {rodada}] modelo pediu: {nome}({argumentos})")
 
-            resultado = tools.executar(nome, argumentos)
+            resultado = executar(nome, argumentos)
             log(f"[rodada {rodada}] tool devolveu: {resultado}")
             execucoes.append((nome, argumentos, resultado))
+
+            # acao sensivel segurada pelo portao: o laco para aqui e o usuario recebe
+            # a pergunta de confirmacao escrita pelo codigo, nao uma frase do modelo
+            if resultado.get("aguardando_confirmacao"):
+                return resultado["pergunta"]
 
             mensagens.append(
                 {
