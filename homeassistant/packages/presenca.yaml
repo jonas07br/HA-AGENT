@@ -1,0 +1,78 @@
+# Presenca pelo iPhone (Companion App), ligada aos cenarios por contexto.
+# Regras fixas, sem LLM: trocam o modo da casa sozinhas e avisam no WhatsApp,
+# publicando direto em bot/saida.
+# Diferente do pedido pelo WhatsApp, aqui o modo "ausente" nao pede SIM: quem sai
+# e o proprio morador, e da para desfazer com "/modo normal".
+
+automation:
+  - id: presenca_saiu_de_casa
+    alias: "Presença: saiu de casa -> modo ausente"
+    description: "Quando o morador sai de casa, muda o modo para ausente e avisa."
+    mode: single
+    triggers:
+      # "from: home" em vez de "to: not_home": sair para outra zona cadastrada
+      # (ex.: trabalho) tambem conta como saida.
+      # o "for" evita trocar o modo por um salto passageiro do GPS
+      - trigger: state
+        entity_id: person.jonas
+        from: "home"
+        for: "00:05:00"
+    conditions:
+      - condition: not
+        conditions:
+          - condition: state
+            entity_id: input_select.modo_casa
+            state: "ausente"
+    actions:
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.modo_casa
+        data:
+          option: ausente
+      - repeat:
+          for_each: !secret numeros_alerta
+          sequence:
+            - action: mqtt.publish
+              data:
+                topic: bot/saida
+                qos: 1
+                payload: >
+                  {{ {
+                    "numero": repeat.item | string,
+                    "texto": "Voce saiu de casa: modo da casa alterado para 'ausente'. "
+                             ~ "Para desfazer, envie /modo normal",
+                    "origem": "automacao"
+                  } | to_json }}
+
+  - id: presenca_voltou_para_casa
+    alias: "Presença: voltou para casa -> modo normal"
+    description: "Quando o morador volta e o modo esta em ausente, volta para normal e avisa."
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: person.jonas
+        to: "home"
+    conditions:
+      # so desfaz o "ausente"; se o modo foi trocado para outro (ex.: estufa), respeita
+      - condition: state
+        entity_id: input_select.modo_casa
+        state: "ausente"
+    actions:
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.modo_casa
+        data:
+          option: normal
+      - repeat:
+          for_each: !secret numeros_alerta
+          sequence:
+            - action: mqtt.publish
+              data:
+                topic: bot/saida
+                qos: 1
+                payload: >
+                  {{ {
+                    "numero": repeat.item | string,
+                    "texto": "Bem-vindo de volta: modo da casa alterado para 'normal'.",
+                    "origem": "automacao"
+                  } | to_json }}

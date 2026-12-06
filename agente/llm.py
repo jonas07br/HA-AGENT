@@ -34,8 +34,13 @@ def chamar_modelo(mensagens, tools=None):
         "stream": False,
         # o qwen3 "pensa em voz alta" antes de responder; desligado fica mais rapido
         "think": False,
-        # temperatura baixa: menos criatividade, escolhas de tool mais estaveis
-        "options": {"temperature": 0.2},
+        # temperatura baixa: escolhas de tool mais estaveis. No padrao do modelo (~0.8)
+        # o qwen2.5 as vezes sorteia outro token no lugar do marcador <tool_call> (a
+        # chamada vira texto) ou comeca a resposta em chines.
+        # num_ctx: o padrao do Ollama e pequeno e pode cortar o prompt com as tools.
+        # Penalidades ficam no padrao (presence_penalty alta atrapalha o JSON das tool
+        # calls, que repete nomes e chaves)
+        "options": {"temperature": 0.2, "num_ctx": 16384},
     }
     if tools:
         corpo["tools"] = tools

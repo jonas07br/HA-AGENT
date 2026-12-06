@@ -1,0 +1,170 @@
+# Cenarios por contexto (desafio de criatividade): regras fixas por modo, sem LLM.
+# O modo fica em input_select.modo_casa (packages/casa.yaml) e muda pelo dashboard,
+# pelo agente (/modo ou linguagem natural) ou pela presenca do celular (presenca.yaml).
+#
+#   normal   nada automatico
+#   dormir   ao entrar, apaga a lampada; ventilador liga acima de 26 °C e desliga abaixo de 24 °C
+#   ausente  ao entrar, desliga tudo; nenhuma regra liga nada
+#   estufa   bomba liga abaixo de 50 % e desliga a partir de 65 %;
+#            ventilador liga acima de 28 °C e desliga abaixo de 26 °C
+#
+# Os limites ligar/desligar sao diferentes (histerese) para o aparelho nao ficar
+# alternando quando o valor oscila perto do limite.
+# O alerta de 30 °C (alertas.yaml) e o tempo maximo (limites.yaml) valem em todos os modos.
+# Depois que o tempo maximo desliga um aparelho, as regras esperam 10 min antes de
+# religar o mesmo aparelho (input_datetime.limite_* em limites.yaml); sem isso o limite
+# seria desfeito no instante seguinte.
+
+automation:
+  - id: modo_dormir_entrar
+    alias: "Modo dormir: ao entrar"
+    description: "Apaga a lâmpada quando a casa entra no modo dormir."
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: input_select.modo_casa
+        to: "dormir"
+    actions:
+      - action: switch.turn_off
+        target:
+          entity_id: switch.lampada
+
+  - id: modo_dormir_ventilador
+    alias: "Modo dormir: ventilador pela temperatura"
+    description: "No modo dormir, liga o ventilador acima de 26 °C e desliga abaixo de 24 °C."
+    # roda a cada leitura; se uma execucao ainda estiver em andamento, ignora a nova
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id: sensor.temperatura
+      # avalia na hora em que o modo muda, sem esperar a proxima leitura
+      - trigger: state
+        entity_id: input_select.modo_casa
+        to: "dormir"
+    conditions:
+      - condition: state
+        entity_id: input_select.modo_casa
+        state: "dormir"
+    actions:
+      - choose:
+          - conditions:
+              - condition: numeric_state
+                entity_id: sensor.temperatura
+                above: 26
+              - condition: state
+                entity_id: switch.ventilador
+                state: "off"
+              - condition: template
+                value_template: >
+                  {{ now().timestamp()
+                     - (state_attr('input_datetime.limite_ventilador', 'timestamp') or 0) > 600 }}
+            sequence:
+              - action: switch.turn_on
+                target:
+                  entity_id: switch.ventilador
+          - conditions:
+              - condition: numeric_state
+                entity_id: sensor.temperatura
+                below: 24
+              - condition: state
+                entity_id: switch.ventilador
+                state: "on"
+            sequence:
+              - action: switch.turn_off
+                target:
+                  entity_id: switch.ventilador
+
+  - id: modo_ausente_entrar
+    alias: "Modo ausente: ao entrar"
+    description: "Desliga todos os dispositivos quando a casa entra no modo ausente."
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: input_select.modo_casa
+        to: "ausente"
+    actions:
+      - action: switch.turn_off
+        target:
+          entity_id:
+            - switch.ventilador
+            - switch.lampada
+            - switch.bomba
+
+  - id: modo_estufa_controle
+    alias: "Modo estufa: bomba e ventilador"
+    description: >
+      No modo estufa, liga a bomba abaixo de 50 % de umidade e desliga a partir de 65 %;
+      liga o ventilador acima de 28 °C e desliga abaixo de 26 °C.
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id:
+          - sensor.umidade
+          - sensor.temperatura
+      - trigger: state
+        entity_id: input_select.modo_casa
+        to: "estufa"
+    conditions:
+      - condition: state
+        entity_id: input_select.modo_casa
+        state: "estufa"
+    actions:
+      # dois "choose" separados: um "choose" so executa o primeiro ramo verdadeiro,
+      # e a bomba e o ventilador sao decisoes independentes
+      - choose:
+          - conditions:
+              - condition: numeric_state
+                entity_id: sensor.umidade
+                below: 50
+              - condition: state
+                entity_id: switch.bomba
+                state: "off"
+              - condition: template
+                value_template: >
+                  {{ now().timestamp()
+                     - (state_attr('input_datetime.limite_bomba', 'timestamp') or 0) > 600 }}
+            sequence:
+              - action: switch.turn_on
+                target:
+                  entity_id: switch.bomba
+          - conditions:
+              # o sensor tem uma casa decimal: "acima de 64.9" equivale a ">= 65"
+              - condition: numeric_state
+                entity_id: sensor.umidade
+                above: 64.9
+              - condition: state
+                entity_id: switch.bomba
+                state: "on"
+            sequence:
+              - action: switch.turn_off
+                target:
+                  entity_id: switch.bomba
+      - choose:
+          - conditions:
+              - condition: numeric_state
+                entity_id: sensor.temperatura
+                above: 28
+              - condition: state
+                entity_id: switch.ventilador
+                state: "off"
+              - condition: template
+                value_template: >
+                  {{ now().timestamp()
+                     - (state_attr('input_datetime.limite_ventilador', 'timestamp') or 0) > 600 }}
+            sequence:
+              - action: switch.turn_on
+                target:
+                  entity_id: switch.ventilador
+          - conditions:
+              - condition: numeric_state
+                entity_id: sensor.temperatura
+                below: 26
+              - condition: state
+                entity_id: switch.ventilador
+                state: "on"
+            sequence:
+              - action: switch.turn_off
+                target:
+                  entity_id: switch.ventilador

@@ -29,7 +29,8 @@ const cfg = {
 };
 
 const TAMANHO_MAX_FILA = 100;
-const FORMATO_NUMERO = /^\d{10,15}$/; // só dígitos, com DDI e DDD
+// LID do WhatsApp: só dígitos (os vistos até agora têm 15; a folga é por segurança)
+const FORMATO_NUMERO = /^\d{10,20}$/;
 
 // log
 const LOG_DIR = path.join(__dirname, 'logs');
@@ -101,16 +102,14 @@ client.on('ready', async () => {
   }
 });
 
-/** Envia o texto, sem alterar, para o número. `item` = { numero, texto, origem, em_resposta_a } */
+/** Envia o texto, sem alterar, para o contato. `item` = { numero, texto, origem, em_resposta_a } */
 async function enviar({ numero, texto, origem, em_resposta_a }) {
   try {
-    // getNumberId resolve o id correto no WhatsApp (inclui o caso do 9º dígito)
-    const id = await client.getNumberId(numero);
-    if (!id) {
-      log('envio_numero_sem_whatsapp', { numero, origem, em_resposta_a });
-      return;
-    }
-    await client.sendMessage(id._serialized, texto);
+    // "numero" e o LID do contato (o WhatsApp nao entrega mais o telefone na mensagem),
+    // entao o chat e "<lid>@lid". Nunca passar o LID pelo getNumberId: ele o trataria
+    // como telefone e poderia achar o numero de outra pessoa
+    const chatId = `${numero}@lid`;
+    await client.sendMessage(chatId, texto);
     log('wa_enviado', { numero, origem, em_resposta_a, tamanho: texto.length });
   } catch (e) {
     log('wa_erro_envio', { numero, origem, em_resposta_a, erro: e.message });
@@ -130,13 +129,20 @@ client.on('message', async (msg) => {
     }
     if (!msg.body) return;
 
-    // O número vem do contato (msg.from pode vir como @lid em vez do telefone)
-    const contato = await msg.getContact();
-    const numero = String(contato.number || '').replace(/\D/g, '');
+    // A identidade do remetente e o LID ("<lid>@lid"), porque o WhatsApp nao entrega
+    // mais o telefone. O campo continua se chamando "numero" no contrato, com os
+    // digitos do LID. Mensagens sem LID sao ignoradas: a resposta iria para "<id>@lid"
+    // e nao chegaria a quem mandou
+    if (!msg.from.endsWith('@lid')) {
+      log('entrada_sem_lid', { from: msg.from, id: msg.id.id });
+      return;
+    }
+    const numero = msg.from.split('@')[0];
     if (!FORMATO_NUMERO.test(numero)) {
       log('entrada_sem_numero_valido', { from: msg.from, id: msg.id.id });
       return;
     }
+    const contato = await msg.getContact();
 
     const payload = {
       id: msg.id.id,
