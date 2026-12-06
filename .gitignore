@@ -20,6 +20,11 @@ node_modules/
 # sistema
 .DS_Store
 
+# log de auditoria do agente: tem numeros de telefone e mensagens
+agente/logs/
+# alertas criados pelos usuarios: tambem tem numeros de telefone
+agente/dados/
+
 # Mosquitto: senhas e dados persistidos
 mosquitto/config/passwd
 mosquitto/data/
@@ -33,3 +38,4 @@ homeassistant/*
 !homeassistant/scenes.yaml
 !homeassistant/packages/
 !homeassistant/dashboards/
+!homeassistant/secrets.yaml.example
