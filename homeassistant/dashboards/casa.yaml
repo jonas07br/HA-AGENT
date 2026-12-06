@@ -39,6 +39,20 @@ views:
           - input_select.modo_casa
           - binary_sensor.sensor_conectado
 
+      - type: entities
+        title: Celular
+        entities:
+          - entity: person.jonas
+            name: Presença
+          - entity: sensor.iphone_de_jonas_pressure
+            name: Pressão
+          - entity: sensor.iphone_de_jonas_steps
+            name: Passos hoje
+          - entity: sensor.iphone_de_jonas_activity
+            name: Atividade
+          - entity: sensor.iphone_de_jonas_battery_level
+            name: Bateria
+
   - title: Histórico
     path: historico
     icon: mdi:chart-line

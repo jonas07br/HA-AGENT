@@ -1,0 +1,61 @@
+# Tempo maximo de acionamento (requisito de seguranca, sem LLM).
+# Vale para qualquer origem do comando: WhatsApp, agente, dashboard ou automacao.
+# Os limites tambem aparecem na pergunta de confirmacao do agente
+# (LIMITES_MINUTOS em agente/portao.py): ao mudar aqui, mude la tambem.
+# Obs.: o contador do "for" recomeca se o Home Assistant reiniciar.
+
+# quando o limite desligou cada aparelho pela ultima vez; as regras dos modos
+# (modos.yaml) esperam 10 min depois disso antes de religar o mesmo aparelho
+input_datetime:
+  limite_bomba:
+    name: Limite desligou a bomba
+    has_date: true
+    has_time: true
+  limite_ventilador:
+    name: Limite desligou o ventilador
+    has_date: true
+    has_time: true
+
+automation:
+  - id: limite_tempo_acionamento
+    alias: "Limite: tempo máximo de acionamento"
+    description: "Desliga a bomba após 10 min e o ventilador após 60 min ligados, e avisa."
+    # parallel: a bomba e o ventilador podem estourar o limite ao mesmo tempo
+    mode: parallel
+    triggers:
+      # o id do gatilho e usado na mensagem para dizer o limite que estourou
+      - trigger: state
+        entity_id: switch.bomba
+        to: "on"
+        for: "00:10:00"
+        id: "10"
+      - trigger: state
+        entity_id: switch.ventilador
+        to: "on"
+        for: "01:00:00"
+        id: "60"
+    actions:
+      - action: switch.turn_off
+        target:
+          entity_id: "{{ trigger.entity_id }}"
+      # switch.bomba -> input_datetime.limite_bomba
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: "input_datetime.limite_{{ trigger.entity_id.split('.')[1] }}"
+        data:
+          timestamp: "{{ now().timestamp() }}"
+      - repeat:
+          for_each: !secret numeros_alerta
+          sequence:
+            - action: mqtt.publish
+              data:
+                topic: bot/saida
+                qos: 1
+                payload: >
+                  {{ {
+                    "numero": repeat.item | string,
+                    "texto": "Limite de seguranca: " ~ trigger.to_state.name
+                             ~ " ficou ligado(a) por " ~ trigger.id
+                             ~ " min e foi desligado(a) automaticamente.",
+                    "origem": "automacao"
+                  } | to_json }}

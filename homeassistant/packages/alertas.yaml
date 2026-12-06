@@ -1,0 +1,73 @@
+# Alertas automaticos (regras fixas, sem LLM).
+
+input_boolean:
+  alerta_calor_ativo:
+    name: Alerta de calor ativo
+    icon: mdi:thermometer-alert
+
+automation:
+  - id: alerta_temperatura_alta
+    alias: "Alerta: temperatura >= 30 °C"
+    description: "Alerta para caso a temperatura suba acima de 30 °C."
+    mode: single
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.temperatura
+        above: 29.9
+        for: "00:00:20"
+    conditions:
+      # no maximo um alerta a cada 10 minutos
+      - condition: template
+        value_template: >
+          {{ this.attributes.last_triggered is none
+             or (now() - this.attributes.last_triggered).total_seconds() > 600 }}
+    actions:
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.alerta_calor_ativo
+      - repeat:
+          for_each: !secret numeros_alerta
+          sequence:
+            - action: mqtt.publish
+              data:
+                topic: bot/saida
+                qos: 1
+                payload: >
+                  {{ {
+                    "numero": repeat.item | string,
+                    "texto": "Alerta: a temperatura chegou a "
+                             ~ states('sensor.temperatura') ~ " °C (limite: 30 °C).",
+                    "origem": "automacao"
+                  } | to_json }}
+
+  - id: alerta_temperatura_normalizou
+    alias: "Alerta: temperatura voltou ao normal"
+    description: "Fecha o alerta de calor quando a temperatura cai abaixo de 28 °C."
+    mode: single
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.temperatura
+        below: 28
+        for: "00:00:40"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.alerta_calor_ativo
+        state: "on"
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.alerta_calor_ativo
+      - repeat:
+          for_each: !secret numeros_alerta
+          sequence:
+            - action: mqtt.publish
+              data:
+                topic: bot/saida
+                qos: 1
+                payload: >
+                  {{ {
+                    "numero": repeat.item | string,
+                    "texto": "Temperatura normalizada: "
+                             ~ states('sensor.temperatura') ~ " °C.",
+                    "origem": "automacao"
+                  } | to_json }}
